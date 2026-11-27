@@ -34,7 +34,8 @@ class ScreenshotTextParser
             'NatWest'     => $this->natwest($lines),
             'Chrome'      => $this->retiready($lines, $text),
             'HL'          => $this->firstAmount(7, $text),
-            default       => $this->courtiers($text),
+            'Monzo'       => $this->monzo($text),
+            default      => $this->courtiers($text),
         };
     }
 
@@ -55,6 +56,17 @@ class ScreenshotTextParser
         }
 
         return $updates;
+    }
+
+    private function monzo(string $text): array
+    {
+        // The Savings screen opens with the total across all pots, so the
+        // first amount is the one we want -- the same figure repeats below
+        // against each pot, next to earnings and home equity we don't track.
+        // Added by migration, so look the id up (see natwest()).
+        $sourceId = Source::where('description', 'Monzo Savings')->value('id');
+
+        return $sourceId !== null ? $this->firstAmount($sourceId, $text) : [];
     }
 
     private function tradingTwoOneTwo(array $lines, string $text): array
