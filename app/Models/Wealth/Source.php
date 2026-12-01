@@ -13,4 +13,10 @@ class Source extends Model
     {
         return $this->hasMany(SourceValue::class, 'source_id');
     }
+
+    /** The log of regular deposits paid in. */
+    public function deposits(): HasMany
+    {
+        return $this->hasMany(SourceDeposit::class, 'source_id');
+    }
 }

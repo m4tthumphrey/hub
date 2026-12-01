@@ -21,7 +21,7 @@ export const state = reactive({
     sources: [],
     totals: [],
     summary: { property: 0, liabilities: 0, net_worth: 0 },
-    history: { total_over_time: [], by_source: [], liabilities_over_time: [], net_worth_over_time: [] },
+    history: { total_over_time: [], by_source: [], deposits: [], liabilities_over_time: [], net_worth_over_time: [] },
     liabilities: [],
 })
 

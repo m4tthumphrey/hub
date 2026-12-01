@@ -57,6 +57,7 @@
                     </div>
                     <span class="flex flex-col items-end gap-0.5 pb-1.5">
                         <ChangeBadge :change="netChange" with-amount />
+                        <GrowthNote :change="netChange" />
                         <span class="text-xs text-muted">{{ since }}{{ addedNote }}</span>
                     </span>
                 </div>
@@ -74,6 +75,7 @@
                         <span class="flex flex-col items-end gap-0.5">
                             <span class="text-[15px] font-semibold">{{ money(item.value) }}</span>
                             <ChangeBadge :change="item.change" :debt="item.debt" with-amount />
+                            <GrowthNote :change="item.change" />
                         </span>
                     </li>
                     <li v-if="quiet" class="min-h-11 px-4 py-2.5 flex items-center text-[13px] text-muted">
@@ -138,6 +140,7 @@ import { state } from './store'
 import { chartBase, dayLabel, money, monthYear } from './format'
 import { PERIODS, combine, liabilityChanges, net, sourceChanges } from './changes'
 import ChangeBadge from './ChangeBadge.vue'
+import GrowthNote from './GrowthNote.vue'
 import PeriodToggle from './PeriodToggle.vue'
 
 const today = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })

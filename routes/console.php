@@ -16,3 +16,4 @@ Schedule::command('peloton:weight')->hourlyAt(10);
 
 // The dashboard also logs on load, so this only matters when nobody opens it for a while.
 Schedule::command('wealth:log-liabilities')->dailyAt('06:00');
+Schedule::command('wealth:log-deposits')->dailyAt('06:05');

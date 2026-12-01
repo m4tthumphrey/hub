@@ -58,6 +58,11 @@
                                 <span class="w-field"><span>£</span><input v-model="draft.monthly" type="number" inputmode="numeric" min="0" step="1" /></span>
                             </label>
                         </div>
+                        <label class="flex flex-col gap-1.5 text-xs font-semibold text-gray-700">
+                            Day of the month it is paid in
+                            <input v-model="draft.day" class="w-input" type="number" inputmode="numeric" min="1" max="31" step="1" placeholder="Not set" />
+                            <span class="font-normal text-muted">With a day set, the monthly amount is logged as a deposit so growth can be shown without it.</span>
+                        </label>
                         <span class="text-[13px] text-muted">{{ changeNote(source) }}</span>
                         <p v-if="error" class="text-[13px] text-down">{{ error }}</p>
                         <div class="grid grid-cols-[104px_minmax(0,1fr)] gap-2.5">
@@ -79,6 +84,7 @@
                         <span class="flex flex-col items-end gap-0.5">
                             <span class="text-base font-semibold">{{ money(source.current_amount) }}</span>
                             <ChangeBadge :change="sourceChanges[source.id]" with-amount />
+                            <GrowthNote :change="sourceChanges[source.id]" />
                         </span>
                     </button>
                 </template>
@@ -93,6 +99,7 @@ import { errorMessage, refresh, state, updateSource } from './store'
 import { dayLabel, daysSince, money, signedMoney } from './format'
 import { combine, sourceChanges } from './changes'
 import ChangeBadge from './ChangeBadge.vue'
+import GrowthNote from './GrowthNote.vue'
 import PeriodToggle from './PeriodToggle.vue'
 
 const STALE_AFTER_DAYS = 31
@@ -170,14 +177,14 @@ const sparklines = computed(() => {
 // --- Editing ---
 
 const openId = ref(null)
-const draft = reactive({ current: '', monthly: '' })
+const draft = reactive({ current: '', monthly: '', day: '' })
 const saving = ref(false)
 const error = ref('')
 
 function open(source) {
     openId.value = source.id
     error.value = ''
-    Object.assign(draft, { current: source.current_amount, monthly: source.regular_amount })
+    Object.assign(draft, { current: source.current_amount, monthly: source.regular_amount, day: source.regular_day ?? '' })
 }
 
 function changeNote(source) {
@@ -189,12 +196,14 @@ function changeNote(source) {
 async function save(source) {
     const current = Math.round(Number(draft.current))
     const monthlyAmount = Math.round(Number(draft.monthly) || 0)
+    const day = Math.round(Number(draft.day) || 0)
 
     saving.value = true
     error.value = ''
     try {
         if (current !== source.current_amount) await updateSource(source.id, 'current', current)
         if (monthlyAmount !== source.regular_amount) await updateSource(source.id, 'regular', monthlyAmount)
+        if (day !== (source.regular_day ?? 0)) await updateSource(source.id, 'day', day)
         await refresh()
         openId.value = null
     } catch (e) {
