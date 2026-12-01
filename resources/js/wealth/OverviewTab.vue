@@ -9,10 +9,15 @@
 
             <!-- Own, owe, net -->
             <section class="w-card px-4 py-[18px] md:p-5 flex flex-col gap-4">
+                <PeriodToggle class="self-end" />
+
                 <div class="flex flex-col gap-2">
-                    <div class="flex items-baseline justify-between">
+                    <div class="flex items-baseline justify-between gap-2">
                         <span class="text-[13px] font-semibold text-muted">You own</span>
-                        <span class="text-lg font-bold">{{ money(own) }}</span>
+                        <span class="flex items-baseline gap-2">
+                            <span class="text-lg font-bold">{{ money(own) }}</span>
+                            <ChangeBadge :change="ownChange" />
+                        </span>
                     </div>
                     <div class="h-[18px] flex gap-0.5 rounded-full overflow-hidden" role="img" :aria-label="ownLabel">
                         <div
@@ -21,19 +26,23 @@
                             :style="{ width: segment.share + '%', background: segment.color }"
                         ></div>
                     </div>
-                    <div class="grid grid-cols-2 gap-x-4 gap-y-1.5 text-[13px]">
+                    <div class="flex flex-col gap-1.5 text-[13px]">
                         <span v-for="segment in segments" :key="segment.name" class="flex items-center gap-2 min-w-0">
                             <span class="w-2.5 h-2.5 rounded-[3px] shrink-0" :style="{ background: segment.color }"></span>
                             <span class="flex-1 truncate text-gray-700">{{ segment.name }}</span>
                             <span class="font-semibold">{{ money(segment.total) }}</span>
+                            <span class="w-[68px] text-right"><ChangeBadge :change="segment.change" /></span>
                         </span>
                     </div>
                 </div>
 
                 <div class="flex flex-col gap-2">
-                    <div class="flex items-baseline justify-between">
+                    <div class="flex items-baseline justify-between gap-2">
                         <span class="text-[13px] font-semibold text-muted">You owe</span>
-                        <span class="text-lg font-bold" :class="state.summary.liabilities > 0 ? 'text-owe-ink' : ''">{{ money(state.summary.liabilities) }}</span>
+                        <span class="flex items-baseline gap-2">
+                            <span class="text-lg font-bold" :class="state.summary.liabilities > 0 ? 'text-owe-ink' : ''">{{ money(state.summary.liabilities) }}</span>
+                            <ChangeBadge v-if="state.summary.liabilities > 0" :change="oweChange" debt />
+                        </span>
                     </div>
                     <div class="h-[18px] rounded-full bg-[#eceef3] flex" role="img" :aria-label="`${owePercent.toFixed(0)}% of what you own`">
                         <div class="rounded-full bg-owe" :style="{ width: owePercent + '%' }"></div>
@@ -46,27 +55,29 @@
                         <span class="text-xs font-semibold uppercase tracking-[0.08em] text-muted">Net worth</span>
                         <span class="text-[38px] md:text-[40px] font-bold tracking-tight leading-[1.05]">{{ money(state.summary.net_worth) }}</span>
                     </div>
-                    <span v-if="monthChange !== null" class="text-[13px] font-semibold pb-1.5" :class="monthChange >= 0 ? 'text-up' : 'text-down'">
-                        {{ monthChange >= 0 ? '▲' : '▼' }} {{ money(Math.abs(monthChange)) }} this month
+                    <span class="flex flex-col items-end gap-0.5 pb-1.5">
+                        <ChangeBadge :change="netChange" with-amount />
+                        <span class="text-xs text-muted">{{ since }}{{ addedNote }}</span>
                     </span>
                 </div>
             </section>
 
-            <!-- Latest changes -->
-            <section v-if="state.changes.length" class="flex flex-col gap-2">
-                <h2 class="w-label">Latest changes</h2>
+            <!-- What moved in the chosen period, biggest first -->
+            <section class="flex flex-col gap-2">
+                <h2 class="w-label">Changes {{ since }}</h2>
                 <ul class="w-card divide-y divide-line">
-                    <li v-for="(change, index) in state.changes" :key="index" class="min-h-[60px] px-4 py-2.5 flex items-center gap-3">
+                    <li v-for="item in moved" :key="item.key" class="min-h-[60px] px-4 py-2.5 flex items-center gap-3">
                         <span class="flex-1 min-w-0 flex flex-col gap-0.5">
-                            <span class="text-[15px] font-medium truncate">{{ change.description }}</span>
-                            <span class="text-xs text-muted">{{ originLabel[change.origin] ?? 'Updated' }} · {{ dayLabel(change.date) }}</span>
+                            <span class="text-[15px] font-medium truncate">{{ item.description }}</span>
+                            <span class="text-xs text-muted">{{ item.note }}</span>
                         </span>
                         <span class="flex flex-col items-end gap-0.5">
-                            <span class="text-[15px] font-semibold">{{ money(change.value) }}</span>
-                            <span v-if="change.previous !== null" class="text-xs" :class="changeClass(change)">
-                                {{ signedMoney(change.value - change.previous) }}
-                            </span>
+                            <span class="text-[15px] font-semibold">{{ money(item.value) }}</span>
+                            <ChangeBadge :change="item.change" :debt="item.debt" with-amount />
                         </span>
+                    </li>
+                    <li v-if="quiet" class="min-h-11 px-4 py-2.5 flex items-center text-[13px] text-muted">
+                        {{ moved.length ? quiet : 'Nothing' }} {{ moved.length ? 'with no update' : 'updated' }} {{ since }}
                     </li>
                 </ul>
             </section>
@@ -124,7 +135,10 @@
 import { computed, ref } from 'vue'
 import ApexChart from 'vue3-apexcharts'
 import { state } from './store'
-import { chartBase, dayLabel, money, monthYear, signedMoney } from './format'
+import { chartBase, dayLabel, money, monthYear } from './format'
+import { PERIODS, combine, liabilityChanges, net, sourceChanges } from './changes'
+import ChangeBadge from './ChangeBadge.vue'
+import PeriodToggle from './PeriodToggle.vue'
 
 const today = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })
 
@@ -140,7 +154,7 @@ const own = computed(() => liquidTotal.value + state.summary.property)
 const segments = computed(() => {
     const categories = state.totals
         .filter(t => t.name !== 'Total')
-        .map(t => ({ name: t.name, total: Number(t.total) }))
+        .map(t => ({ name: t.name, total: Number(t.total), change: changeFor(s => s.is_liquid && s.category_name === t.name) }))
         .sort((a, b) => a.total - b.total)
 
     const list = categories.map((category, index) => ({
@@ -149,7 +163,7 @@ const segments = computed(() => {
     }))
 
     if (state.summary.property > 0) {
-        list.push({ name: 'Property', total: state.summary.property, color: PROPERTY_SHADE })
+        list.push({ name: 'Property', total: state.summary.property, color: PROPERTY_SHADE, change: changeFor(s => !s.is_liquid) })
     }
 
     return list.map(segment => ({ ...segment, share: own.value > 0 ? segment.total / own.value * 100 : 0 }))
@@ -168,24 +182,53 @@ const oweNote = computed(() => {
     return payoff ? `${names} · paid off ${monthYear(payoff)}` : names
 })
 
-// Change since the last net worth figure from before this month.
-const monthChange = computed(() => {
-    const now = new Date()
-    const monthStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`
-    const earlier = state.history.net_worth_over_time.filter(point => point.date < monthStart)
-    return earlier.length ? state.summary.net_worth - earlier[earlier.length - 1].total : null
+// --- Changes over the chosen period ---
+
+const since = computed(() => PERIODS[state.period].since)
+
+// The combined change of the sources a test picks out.
+function changeFor(test) {
+    return combine(state.sources.filter(test).map(source => sourceChanges.value[source.id]))
+}
+
+const ownChange = computed(() => changeFor(() => true))
+const oweChange = computed(() => combine(Object.values(liabilityChanges.value)))
+const netChange = computed(() => net(ownChange.value, oweChange.value))
+
+const addedNote = computed(() => {
+    const added = netChange.value.added
+    return added ? ` · ${added} new ${added === 1 ? 'account' : 'accounts'} not counted` : ''
 })
 
-// --- Latest changes ---
+const originLabel = { screenshot: 'Screenshot', manual: 'Typed' }
 
-const originLabel = { screenshot: 'Screenshot', manual: 'Typed', auto: 'Logged automatically', entered: 'Entered' }
+const items = computed(() => [
+    ...state.sources.map(source => ({
+        key: 's' + source.id,
+        description: source.description,
+        value: source.current_amount,
+        note: source.last_updated ? `${originLabel[source.last_origin] ?? 'Updated'} · ${dayLabel(source.last_updated)}` : 'Never updated',
+        change: sourceChanges.value[source.id],
+        debt: false,
+    })),
+    ...state.liabilities.filter(liability => liabilityChanges.value[liability.id]).map(liability => ({
+        key: 'l' + liability.id,
+        description: liability.description,
+        value: liability.balance_today,
+        note: liability.values.length
+            ? `${liability.values[0].is_manual ? 'Entered' : 'Logged automatically'} · ${dayLabel(liability.values[0].date)}`
+            : 'Never updated',
+        change: liabilityChanges.value[liability.id],
+        debt: true,
+    })),
+])
 
-// A falling debt is good news; a falling account is not.
-function changeClass(change) {
-    const difference = change.value - change.previous
-    if (difference === 0) return 'text-muted'
-    return (difference > 0) !== change.liability ? 'text-up' : 'text-down'
-}
+// New accounts have no change to rank by, so they follow the ones that moved.
+const moved = computed(() => items.value
+    .filter(item => item.change.status !== 'none')
+    .sort((a, b) => Math.abs(b.change.amount) - Math.abs(a.change.amount)))
+
+const quiet = computed(() => items.value.length - moved.value.length)
 
 // --- Chart ---
 

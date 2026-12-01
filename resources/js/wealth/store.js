@@ -1,14 +1,26 @@
 import { reactive } from 'vue'
 import axios from 'axios'
 
+const PERIOD_KEY = 'wealth.period'
+
+function savedPeriod() {
+    try {
+        const period = localStorage.getItem(PERIOD_KEY)
+        return ['day', 'week', 'month'].includes(period) ? period : 'week'
+    } catch {
+        return 'week'
+    }
+}
+
 // Everything the dashboard shows, loaded once and shared by the tabs.
 export const state = reactive({
     loading: true,
     version: 0,
+    // The period changes are shown over: 'day', 'week' or 'month'.
+    period: savedPeriod(),
     sources: [],
     totals: [],
     summary: { property: 0, liabilities: 0, net_worth: 0 },
-    changes: [],
     history: { total_over_time: [], by_source: [], liabilities_over_time: [], net_worth_over_time: [] },
     liabilities: [],
 })
@@ -22,10 +34,18 @@ export async function refresh() {
     state.sources = data.data.sources
     state.totals = data.data.totals
     state.summary = data.data.summary
-    state.changes = data.data.changes
     state.history = history.data
     state.version++
     state.loading = false
+}
+
+export function setPeriod(period) {
+    state.period = period
+    try {
+        localStorage.setItem(PERIOD_KEY, period)
+    } catch {
+        // Private browsing: the choice just lasts for this visit.
+    }
 }
 
 export async function updateSource(id, name, value) {

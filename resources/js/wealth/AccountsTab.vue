@@ -1,10 +1,12 @@
 <template>
     <div class="flex flex-col gap-4 max-w-2xl mx-auto">
 
-        <div class="flex items-baseline justify-between gap-3">
+        <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
             <h1 class="text-[22px] font-bold tracking-tight">Accounts</h1>
-            <span class="text-[13px] text-muted">{{ money(total) }} · {{ money(monthly) }} a month</span>
+            <span class="text-[13px] text-muted">{{ money(total) }} · <ChangeBadge :change="totalChange" /> · {{ money(monthly) }} a month</span>
         </div>
+
+        <PeriodToggle on-canvas class="self-start" />
 
         <div class="flex gap-2 overflow-x-auto -mx-4 px-4 md:mx-0 md:px-0">
             <button
@@ -22,7 +24,10 @@
         <section v-for="group in groups" :key="group.name" class="flex flex-col gap-2">
             <div class="flex items-baseline justify-between">
                 <h2 class="w-label">{{ group.name }}</h2>
-                <span class="text-sm font-semibold">{{ money(group.total) }}</span>
+                <span class="flex items-baseline gap-2">
+                    <span class="text-sm font-semibold">{{ money(group.total) }}</span>
+                    <ChangeBadge :change="group.change" />
+                </span>
             </div>
 
             <div class="w-card flex flex-col">
@@ -71,7 +76,10 @@
                             <span class="text-[15px] font-medium truncate">{{ source.description }}</span>
                             <span class="text-xs" :class="isStale(source) ? 'text-owe-ink' : 'text-muted'">{{ subtitle(source, true) }}</span>
                         </span>
-                        <span class="text-base font-semibold">{{ money(source.current_amount) }}</span>
+                        <span class="flex flex-col items-end gap-0.5">
+                            <span class="text-base font-semibold">{{ money(source.current_amount) }}</span>
+                            <ChangeBadge :change="sourceChanges[source.id]" with-amount />
+                        </span>
                     </button>
                 </template>
             </div>
@@ -83,6 +91,9 @@
 import { computed, reactive, ref } from 'vue'
 import { errorMessage, refresh, state, updateSource } from './store'
 import { dayLabel, daysSince, money, signedMoney } from './format'
+import { combine, sourceChanges } from './changes'
+import ChangeBadge from './ChangeBadge.vue'
+import PeriodToggle from './PeriodToggle.vue'
 
 const STALE_AFTER_DAYS = 31
 
@@ -119,10 +130,12 @@ const groups = computed(() => {
         name,
         sources: [...sources].sort((a, b) => b.current_amount - a.current_amount),
         total: sources.reduce((sum, s) => sum + s.current_amount, 0),
+        change: combine(sources.map(s => sourceChanges.value[s.id])),
     }))
 })
 
 const total = computed(() => visible.value.reduce((sum, s) => sum + s.current_amount, 0))
+const totalChange = computed(() => combine(visible.value.map(s => sourceChanges.value[s.id])))
 const monthly = computed(() => visible.value.reduce((sum, s) => sum + s.regular_amount, 0))
 
 // --- Row text ---
