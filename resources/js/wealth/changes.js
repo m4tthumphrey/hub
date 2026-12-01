@@ -84,7 +84,6 @@ export function combine(changes) {
         percent: opening ? amount / opening * 100 : 0,
         paidIn: counted.reduce((sum, change) => sum + change.paidIn, 0),
         weighted: counted.reduce((sum, change) => sum + change.weighted, 0),
-        added: changes.length - counted.length,
     }
 }
 
@@ -100,7 +99,6 @@ export function net(own, owe) {
         percent: opening ? amount / Math.abs(opening) * 100 : 0,
         paidIn: own.paidIn,
         weighted: own.weighted,
-        added: own.added + owe.added,
     }
 }
 

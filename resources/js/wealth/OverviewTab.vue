@@ -58,7 +58,7 @@
                     <span class="flex flex-col items-end gap-0.5 pb-1.5">
                         <ChangeBadge :change="netChange" with-amount />
                         <GrowthNote :change="netChange" />
-                        <span class="text-xs text-muted">{{ since }}{{ addedNote }}</span>
+                        <span class="text-xs text-muted">{{ since }}</span>
                     </span>
                 </div>
             </section>
@@ -197,11 +197,6 @@ function changeFor(test) {
 const ownChange = computed(() => changeFor(() => true))
 const oweChange = computed(() => combine(Object.values(liabilityChanges.value)))
 const netChange = computed(() => net(ownChange.value, oweChange.value))
-
-const addedNote = computed(() => {
-    const added = netChange.value.added
-    return added ? ` · ${added} new ${added === 1 ? 'account' : 'accounts'} not counted` : ''
-})
 
 const originLabel = { screenshot: 'Screenshot', manual: 'Typed' }
 
