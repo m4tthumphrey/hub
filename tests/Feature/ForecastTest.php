@@ -33,11 +33,11 @@ class ForecastTest extends TestCase
         ]);
     }
 
-    private function source(int $category, int $amount, int $monthly = 0, ?int $day = null): void
+    private function source(int $category, int $amount, int $monthly = 0, ?int $day = null, bool $forecast = true): int
     {
-        DB::table('wealth_sources')->insert([
+        return DB::table('wealth_sources')->insertGetId([
             'category_id'    => $category, 'description' => 'Account', 'who' => 'Matt',
-            'regular_amount' => $monthly, 'regular_day' => $day,
+            'regular_amount' => $monthly, 'regular_day' => $day, 'in_forecast' => $forecast,
             'current_amount' => $amount, 'created_at' => now(), 'updated_at' => now(),
         ]);
     }
@@ -112,6 +112,125 @@ class ForecastTest extends TestCase
         $this->assertSame((int) round($schedule['2031-12-04']), $owed['2031-12-04']);
         $this->assertSame(0, $owed['2036-12-04']);
         $this->assertSame(0, end($forecast['liabilities']));
+    }
+
+    public function test_a_category_with_enough_history_suggests_its_own_growth_rate(): void
+    {
+        $savings = $this->category('Savings', [3, 4, 4.5]);
+        $account = $this->source($savings, 10410);
+        $this->source($this->category('Stocks', [2, 6, 9]), 5000);
+
+        DB::table('wealth_source_values')->insert([
+            ['source_id' => $account, 'value' => 10000, 'created_at' => '2025-12-04 09:00:00'],
+            ['source_id' => $account, 'value' => 10410, 'created_at' => '2026-12-04 09:00:00'],
+        ]);
+
+        $categories = collect($this->forecast()['categories'])->keyBy('name');
+
+        $this->assertEquals(['rate' => 4.1, 'days' => 365, 'accounts' => 1], $categories['Savings']['suggestion']);
+        $this->assertNull($categories['Stocks']['suggestion']);
+    }
+
+    public function test_an_account_with_a_monthly_amount_is_only_measured_from_its_first_logged_deposit(): void
+    {
+        $pensions = $this->category('Pensions', [2.5, 5.5, 8]);
+        $steady   = $this->source($pensions, 11000);
+        $paidInto = $this->source($pensions, 20000, 500, 15);
+        $noLog    = $this->source($pensions, 9000, 300);
+
+        DB::table('wealth_source_values')->insert([
+            ['source_id' => $steady, 'value' => 10000, 'created_at' => '2025-12-04 09:00:00'],
+            ['source_id' => $steady, 'value' => 11000, 'created_at' => '2026-12-04 09:00:00'],
+            // A year of unlogged saving, then logged deposits from November.
+            ['source_id' => $paidInto, 'value' => 5000, 'created_at' => '2025-12-04 09:00:00'],
+            ['source_id' => $paidInto, 'value' => 19500, 'created_at' => '2026-11-20 09:00:00'],
+            ['source_id' => $paidInto, 'value' => 20000, 'created_at' => '2026-12-04 09:00:00'],
+            // Never given a pay-in day, so nothing is known about what went in.
+            ['source_id' => $noLog, 'value' => 1000, 'created_at' => '2025-12-04 09:00:00'],
+            ['source_id' => $noLog, 'value' => 9000, 'created_at' => '2026-12-04 09:00:00'],
+        ]);
+        DB::table('wealth_source_deposits')->insert(['source_id' => $paidInto, 'amount' => 500, 'kind' => 'regular', 'date' => '2026-11-15', 'created_at' => now()]);
+
+        $suggestion = $this->forecast()['categories'][0]['suggestion'];
+
+        // The steady account's 10% for a year, plus two weeks of the other from 20 November.
+        $this->assertSame(365, $suggestion['days']);
+        $this->assertSame(2, $suggestion['accounts']);
+        $this->assertEqualsWithDelta(1500 / (10000 + 19500 * 14 / 365) * 100, $suggestion['rate'], 0.06);
+    }
+
+    public function test_accounts_left_out_of_the_forecast_are_held_at_todays_value(): void
+    {
+        $savings = $this->category('Savings', [5, 5, 5]);
+        $this->source($savings, 4000, 100, 1, forecast: false);
+
+        $stocks = $this->category('Stocks', [10, 10, 10]);
+        $this->source($stocks, 1000);
+        $this->source($stocks, 500, 50, 1, forecast: false);
+
+        $forecast   = $this->forecast();
+        $year       = array_search('2027-12-04', $forecast['dates']);
+        $categories = collect($forecast['categories'])->keyBy('name');
+
+        $this->assertFalse($categories['Savings']['forecast']);
+        $this->assertSame(4000, $categories['Savings']['held']);
+        $this->assertSame(0, $categories['Savings']['monthly']);
+        $this->assertSame([4000], array_values(array_unique($categories['Savings']['expected'])));
+
+        $this->assertTrue($categories['Stocks']['forecast']);
+        $this->assertSame(500, $categories['Stocks']['held']);
+        $this->assertSame(1500, $categories['Stocks']['expected'][0]);
+        $this->assertSame(1100 + 500, $categories['Stocks']['expected'][$year]);
+        $this->assertSame(0, $categories['Stocks']['paid_in'][$year]);
+    }
+
+    public function test_an_account_can_be_switched_in_and_out_of_the_forecast(): void
+    {
+        $id = $this->source($this->category('Savings', [5, 5, 5]), 4000, forecast: false);
+
+        $this->postJson('/wealth/update', ['id' => $id, 'name' => 'forecast', 'value' => 1])->assertOk();
+        $this->assertTrue($this->forecast()['categories'][0]['forecast']);
+        $this->assertSame(1, collect($this->getJson('/wealth/data')->json('sources'))->firstWhere('id', $id)['in_forecast']);
+
+        $this->postJson('/wealth/update', ['id' => $id, 'name' => 'forecast', 'value' => 0])->assertOk();
+        $this->assertFalse($this->forecast()['categories'][0]['forecast']);
+    }
+
+    public function test_assumptions_can_be_changed(): void
+    {
+        $savings = $this->category('Savings', [3, 4, 4.5]);
+        $this->source($savings, 10000);
+
+        $this->postJson('/wealth/forecast/assumptions', [
+            'inflation'  => 3,
+            'categories' => [['id' => $savings, 'low' => 1, 'expected' => 2, 'high' => 5.25]],
+        ])->assertOk();
+
+        $forecast = $this->forecast();
+        $year     = array_search('2027-12-04', $forecast['dates']);
+
+        $this->assertEquals(3, $forecast['inflation']);
+        $this->assertEquals(['low' => 1, 'expected' => 2, 'high' => 5.25], $forecast['categories'][0]['rates']);
+        $this->assertSame(10200, $forecast['categories'][0]['expected'][$year]);
+    }
+
+    public function test_assumptions_must_run_from_cautious_to_optimistic(): void
+    {
+        $savings = $this->category('Savings', [3, 4, 4.5]);
+
+        $this->postJson('/wealth/forecast/assumptions', [
+            'inflation'  => 2.5,
+            'categories' => [['id' => $savings, 'low' => 5, 'expected' => 4, 'high' => 6]],
+        ])->assertStatus(422)->assertJsonValidationErrors('categories');
+
+        $this->postJson('/wealth/forecast/assumptions', [
+            'inflation'  => 2.5,
+            'categories' => [['id' => $savings, 'low' => 1, 'expected' => 4, 'high' => 80]],
+        ])->assertStatus(422);
+
+        $this->postJson('/wealth/forecast/assumptions', ['inflation' => -1, 'categories' => []])->assertStatus(422);
+
+        $this->assertEquals(4, DB::table('wealth_source_categories')->where('id', $savings)->value('growth_expected'));
     }
 
     public function test_nothing_owed_without_saved_liability_details(): void

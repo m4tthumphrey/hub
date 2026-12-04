@@ -22,7 +22,7 @@ class DepositService
         }
 
         $today = CarbonImmutable::today();
-        $last  = $source->deposits()->max('date');
+        $last  = $source->deposits()->where('kind', 'regular')->max('date');
 
         // Carry on from the month after the last deposit, so changing the day never logs a month twice.
         $earliest = $last ? CarbonImmutable::parse($last)->addMonthNoOverflow()->startOfMonth() : $today->subDays(self::FIRST_RUN_DAYS);
@@ -38,6 +38,45 @@ class DepositService
         }
 
         return $added;
+    }
+
+    /**
+     * Note a one-off deposit (or, as a negative amount, money taken out). It has no date yet:
+     * it waits for the account's next balance update, which is the first to include it.
+     */
+    public function addOneOff(Source $source, int $amount): void
+    {
+        $source->deposits()->create(['amount' => $amount, 'kind' => 'one_off', 'date' => null]);
+    }
+
+    /**
+     * A new balance has been logged: date any waiting one-off deposits to today, so the
+     * change that balance shows is counted as money paid in rather than growth.
+     */
+    public function applyPending(Source $source): void
+    {
+        $pending = $source->deposits()->where('kind', 'one_off')->whereNull('date')->get();
+
+        if ($pending->isEmpty()) {
+            return;
+        }
+
+        $today    = CarbonImmutable::today()->toDateString();
+        $existing = $source->deposits()->where('kind', 'one_off')->where('date', $today)->first();
+
+        $source->deposits()->whereIn('id', $pending->pluck('id'))->delete();
+
+        if ($existing) {
+            $existing->increment('amount', $pending->sum('amount'));
+        } else {
+            $source->deposits()->create(['amount' => $pending->sum('amount'), 'kind' => 'one_off', 'date' => $today]);
+        }
+    }
+
+    /** Forget one-off deposits that are still waiting for a balance update. */
+    public function clearPending(Source $source): void
+    {
+        $source->deposits()->where('kind', 'one_off')->whereNull('date')->delete();
     }
 
     public function syncAll(): int

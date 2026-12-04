@@ -1,7 +1,7 @@
 <template>
     <span v-if="growth" class="text-xs text-muted whitespace-nowrap">
         <span class="font-semibold" :class="growth.amount > 0 ? 'text-up' : growth.amount < 0 ? 'text-down' : ''">{{ growth.amount > 0 ? '▲' : growth.amount < 0 ? '▼' : '' }} {{ Math.abs(growth.percent).toFixed(1) }}%</span>
-        excluding {{ money(growth.paidIn) }} paid in
+        excluding {{ money(Math.abs(growth.paidIn)) }} {{ growth.paidIn < 0 ? 'taken out' : 'paid in' }}
     </span>
 </template>
 

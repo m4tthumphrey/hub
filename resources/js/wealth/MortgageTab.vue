@@ -82,6 +82,13 @@
                     <span class="text-[13px] text-muted">
                         {{ property.last_updated ? 'Last changed ' + dayLabel(property.last_updated) + '.' : '' }} Each change is kept in the history.
                     </span>
+                    <label class="flex items-center gap-3 min-h-11 text-sm font-semibold text-gray-700">
+                        <input type="checkbox" class="w-5 h-5 accent-brand" :checked="Boolean(property.in_forecast)" :disabled="busy" @change="setHouseForecast($event.target.checked)" />
+                        <span class="flex flex-col">
+                            Include in the forecast
+                            <span class="text-xs font-normal text-muted">Left out, it is held at today's value.</span>
+                        </span>
+                    </label>
                 </form>
 
                 <!-- Forecast -->
@@ -251,6 +258,16 @@ async function saveHouse() {
     busy.value = true
     try {
         await updateSource(property.value.id, 'current', Math.round(Number(house.value)))
+        await refresh()
+    } finally {
+        busy.value = false
+    }
+}
+
+async function setHouseForecast(included) {
+    busy.value = true
+    try {
+        await updateSource(property.value.id, 'forecast', included ? 1 : 0)
         await refresh()
     } finally {
         busy.value = false

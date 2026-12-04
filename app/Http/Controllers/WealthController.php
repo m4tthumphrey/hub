@@ -6,7 +6,6 @@ use App\Models\Wealth\Liability;
 use App\Models\Wealth\Screenshot;
 use App\Models\Wealth\Source;
 use App\Services\Wealth\DepositService;
-use App\Services\Wealth\ForecastService;
 use App\Services\Wealth\LiabilityService;
 use App\Services\Wealth\ScreenshotTextParser;
 use Carbon\CarbonImmutable;
@@ -25,7 +24,9 @@ class WealthController
     {
         $sources = DB::select("
             SELECT s.id, s.who, s.description, s.category_id, c.name as category_name, c.is_liquid,
-                   s.regular_amount, s.regular_day, s.current_amount,
+                   s.regular_amount, s.regular_day, s.in_forecast, s.current_amount,
+                   (SELECT COALESCE(SUM(d.amount), 0) FROM wealth_source_deposits d
+                    WHERE d.source_id = s.id AND d.date IS NULL) as pending_deposit,
                    lv.created_at as last_updated, lv.origin as last_origin
             FROM wealth_sources s
             JOIN wealth_source_categories c ON c.id = s.category_id
@@ -33,6 +34,11 @@ class WealthController
                 ON lv.id = (SELECT MAX(id) FROM wealth_source_values WHERE source_id = s.id)
             ORDER BY s.category_id, s.id
         ");
+        // SUM comes back from MySQL as a string, and "0" would read as a deposit still waiting.
+        foreach ($sources as $source) {
+            $source->pending_deposit = (int) $source->pending_deposit;
+        }
+
         $totals  = DB::select("
             select c.name, sum(s.current_amount) as total
             from wealth_sources s
@@ -151,7 +157,7 @@ class WealthController
         return [
             'total_over_time' => $totalOverTime,
             'by_source'       => $bySource,
-            'deposits'        => DB::select('SELECT source_id as id, amount, date FROM wealth_source_deposits ORDER BY source_id, date'),
+            'deposits'        => DB::select('SELECT source_id as id, amount, date FROM wealth_source_deposits WHERE date IS NOT NULL ORDER BY source_id, date'),
         ] + $this->netWorthHistory($totalOverTime, $bySource, $liabilityService);
     }
 
@@ -228,12 +234,6 @@ class WealthController
         ];
     }
 
-    /** Projected balances for the Forecast tab. */
-    public function forecast(ForecastService $forecastService): array
-    {
-        return $forecastService->forecast();
-    }
-
     public function update(Request $request): array
     {
         $id    = $request->get('id');
@@ -248,6 +248,10 @@ class WealthController
             // The day of the month the regular amount is paid in; anything outside 1-31 clears it.
             $source->regular_day = $value >= 1 && $value <= 31 ? $value : null;
             $source->save();
+        } elseif ($name === 'forecast') {
+            // Whether the forecast grows this account or holds it at today's value.
+            $source->in_forecast = $value === 1;
+            $source->save();
         } elseif ($value !== $source->regular_amount) {
             $source->regular_amount = $value;
             $source->save();
@@ -256,6 +260,27 @@ class WealthController
         return [
             'status' => 'ok'
         ];
+    }
+
+    /** Note a one-off deposit into an account (negative for money taken out), to be matched to its next balance update. */
+    public function deposit(Request $request, DepositService $depositService): array
+    {
+        $data = $request->validate([
+            'id'     => ['required', 'integer', 'exists:wealth_sources,id'],
+            'amount' => ['required', 'integer', 'not_in:0', 'between:-99999999,99999999'],
+        ]);
+
+        $depositService->addOneOff(Source::findOrFail($data['id']), (int) $data['amount']);
+
+        return ['status' => 'ok'];
+    }
+
+    /** Remove an account's one-off deposits that are still waiting for a balance update. */
+    public function clearDeposit(Source $source, DepositService $depositService): array
+    {
+        $depositService->clearPending($source);
+
+        return ['status' => 'ok'];
     }
 
     public function screenshot(Request $request, ScreenshotTextParser $parser): array
@@ -291,6 +316,9 @@ class WealthController
                 'value'  => $amount,
                 'origin' => $origin,
             ]);
+
+            // This balance is the first to include any one-off deposits noted since the last one.
+            app(DepositService::class)->applyPending($source);
         }
     }
 }

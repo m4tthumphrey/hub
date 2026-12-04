@@ -1,5 +1,7 @@
 <template>
-    <div class="flex flex-col gap-4">
+    <AssumptionsPanel v-if="editing && forecast" :forecast="forecast" @close="editing = false" @saved="saved" />
+
+    <div v-else class="flex flex-col gap-4">
 
         <div class="flex flex-wrap items-center justify-between gap-3">
             <h1 class="text-[22px] font-bold tracking-tight">Forecast</h1>
@@ -18,7 +20,7 @@
 
         <p v-if="failed" class="text-sm text-down py-20 text-center">Could not load the forecast. Try again in a moment.</p>
         <p v-else-if="!forecast" class="text-sm text-muted py-20 text-center">Loading…</p>
-        <p v-else-if="!forecast.categories.length" class="w-card p-5 text-sm text-muted">Add an account on the Accounts tab to see a forecast.</p>
+        <p v-else-if="!forecast.categories.some(category => category.forecast)" class="w-card p-5 text-sm text-muted">No accounts are in the forecast yet. Open one on the Accounts tab and tick "Include in the forecast".</p>
 
         <template v-else>
             <div class="flex flex-col gap-4 md:flex-row md:items-start md:gap-5">
@@ -125,10 +127,13 @@
             </section>
 
             <!-- What the forecast assumes -->
-            <section class="w-card px-4 py-3.5 md:px-5 flex flex-col gap-1">
-                <span class="text-[13px] font-semibold text-muted">Growth assumed each year</span>
-                <span class="text-[15px] font-semibold leading-snug">{{ assumptions }}</span>
-                <span class="text-[13px] text-muted">Inflation {{ rate(forecast.inflation) }} · the range runs every category at its cautious and optimistic rate</span>
+            <section class="w-card px-4 py-3.5 md:px-5 flex flex-wrap items-center gap-x-4 gap-y-3">
+                <div class="flex-1 basis-64 flex flex-col gap-1">
+                    <span class="text-[13px] font-semibold text-muted">Growth assumed each year</span>
+                    <span class="text-[15px] font-semibold leading-snug">{{ assumptions }}</span>
+                    <span class="text-[13px] text-muted">Inflation {{ rate(forecast.inflation) }} · the range runs every category at its cautious and optimistic rate</span>
+                </div>
+                <button type="button" class="w-btn" @click="edit">Change rates</button>
             </section>
         </template>
     </div>
@@ -140,6 +145,7 @@ import ApexChart from 'vue3-apexcharts'
 import axios from 'axios'
 import { state } from './store'
 import { chartBase, money, shortDate, signedMoney } from './format'
+import AssumptionsPanel from './AssumptionsPanel.vue'
 import { HORIZONS, addDays, categoriesFor, choice, dateMs, deflator, historyFor, markDate, project, shortMoney, viewsFor } from './forecast'
 
 const forecast = ref(null)
@@ -152,6 +158,21 @@ async function load() {
     } catch {
         failed.value = true
     }
+}
+
+// --- Changing the assumptions takes over the tab until saved or cancelled ---
+
+const editing = ref(false)
+
+function edit() {
+    editing.value = true
+    window.scrollTo(0, 0)
+}
+
+async function saved() {
+    await load()
+    editing.value = false
+    window.scrollTo(0, 0)
 }
 
 // Reload whenever the dashboard's data does, so an edited balance moves the forecast too.
@@ -226,10 +247,13 @@ const note = computed(() => {
     if (view.value.debt) return `${kind} Follows the repayment schedule on the Mortgage tab.`
 
     const deposits = monthly > 0 ? `Assumes ${money(monthly)} a month carries on being paid in` : 'Assumes nothing more is paid in'
-    return `${kind} ${deposits}${view.value.id === 'net' ? ' and debts follow their repayment schedule' : ''}.`
+    const held = categoriesFor(forecast.value, view.value.id).reduce((sum, category) => sum + category.held, 0)
+    const flat = held > 0 ? ` ${money(held)} in accounts left out of the forecast is held at today's value.` : ''
+
+    return `${kind} ${deposits}${view.value.id === 'net' ? ' and debts follow their repayment schedule' : ''}.${flat}`
 })
 
-const assumptions = computed(() => forecast.value.categories.map(category => `${category.name} ${rate(category.rates.expected)}`).join(' · '))
+const assumptions = computed(() => forecast.value.categories.filter(category => category.forecast).map(category => `${category.name} ${rate(category.rates.expected)}`).join(' · '))
 
 // --- Table ---
 

@@ -35,9 +35,12 @@ export function markDate(today, horizon, count) {
     return addMonths(today, horizon.unit === 'month' ? count : count * 12)
 }
 
-/** The things that can be forecast: net worth, liquid wealth, each category, and what is owed. */
+/**
+ * The things that can be forecast: net worth, liquid wealth, each category with accounts
+ * in the forecast, and what is owed.
+ */
 export function viewsFor(forecast) {
-    const byLiquidity = [...forecast.categories].sort((a, b) => Number(b.is_liquid) - Number(a.is_liquid))
+    const byLiquidity = forecast.categories.filter(category => category.forecast).sort((a, b) => Number(b.is_liquid) - Number(a.is_liquid))
     const views = [
         { id: 'net', label: 'Net worth' },
         { id: 'liquid', label: 'Liquid' },

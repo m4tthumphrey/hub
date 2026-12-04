@@ -90,4 +90,72 @@ class DepositsTest extends TestCase
         $this->artisan('wealth:log-deposits')->expectsOutput('Logged 1 deposit(s).')->assertSuccessful();
         $this->assertSame(1, DB::table('wealth_source_deposits')->where('source_id', $id)->count());
     }
+
+    private function pending(int $id): int
+    {
+        return collect($this->getJson('/wealth/data')->json('sources'))->firstWhere('id', $id)['pending_deposit'];
+    }
+
+    public function test_a_one_off_deposit_waits_for_the_next_balance_update_and_is_dated_to_it(): void
+    {
+        $id = $this->source(0, null);
+
+        $this->postJson('/wealth/deposits', ['id' => $id, 'amount' => 5000])->assertOk();
+        $this->postJson('/wealth/deposits', ['id' => $id, 'amount' => 1000])->assertOk();
+
+        $this->assertSame(6000, $this->pending($id));
+        $this->assertSame([], $this->deposits($id));
+
+        $this->travelTo('2026-11-25 09:00:00');
+        $this->postJson('/wealth/update', ['id' => $id, 'name' => 'current', 'value' => 16200])->assertOk();
+
+        $this->assertSame(0, $this->pending($id));
+        $this->assertSame([['2026-11-25', 6000]], $this->deposits($id));
+
+        // Later balances have nothing left to take off.
+        $this->travelTo('2026-11-28 09:00:00');
+        $this->postJson('/wealth/update', ['id' => $id, 'name' => 'current', 'value' => 16300])->assertOk();
+        $this->assertSame([['2026-11-25', 6000]], $this->deposits($id));
+    }
+
+    public function test_one_off_deposits_on_the_same_day_add_up_and_sit_beside_the_regular_one(): void
+    {
+        $id = $this->source(500, 20);
+
+        $this->postJson('/wealth/deposits', ['id' => $id, 'amount' => 2000])->assertOk();
+        $this->postJson('/wealth/update', ['id' => $id, 'name' => 'current', 'value' => 12500])->assertOk();
+        $this->postJson('/wealth/deposits', ['id' => $id, 'amount' => -300])->assertOk();
+        $this->postJson('/wealth/update', ['id' => $id, 'name' => 'current', 'value' => 12200])->assertOk();
+
+        $this->assertEqualsCanonicalizing([['2026-10-20', 500], ['2026-11-20', 500], ['2026-11-20', 1700]], $this->deposits($id));
+
+        // A one-off never stands in for a month's regular deposit.
+        $this->travelTo('2026-12-21 09:00:00');
+        $this->postJson('/wealth/deposits', ['id' => $id, 'amount' => 100])->assertOk();
+        $this->postJson('/wealth/update', ['id' => $id, 'name' => 'current', 'value' => 12900])->assertOk();
+        $this->assertContains(['2026-12-20', 500], $this->deposits($id));
+        $this->assertCount(5, $this->deposits($id));
+    }
+
+    public function test_a_waiting_one_off_deposit_can_be_removed(): void
+    {
+        $id = $this->source(0, null);
+
+        $this->postJson('/wealth/deposits', ['id' => $id, 'amount' => 5000])->assertOk();
+        $this->deleteJson("/wealth/deposits/{$id}")->assertOk();
+
+        $this->assertSame(0, $this->pending($id));
+
+        $this->postJson('/wealth/update', ['id' => $id, 'name' => 'current', 'value' => 15000])->assertOk();
+        $this->assertSame([], $this->deposits($id));
+    }
+
+    public function test_a_one_off_deposit_needs_an_account_and_an_amount(): void
+    {
+        $id = $this->source(0, null);
+
+        $this->postJson('/wealth/deposits', ['id' => $id, 'amount' => 0])->assertStatus(422);
+        $this->postJson('/wealth/deposits', ['id' => $id])->assertStatus(422);
+        $this->postJson('/wealth/deposits', ['id' => 999999, 'amount' => 100])->assertStatus(422);
+    }
 }

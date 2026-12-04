@@ -63,6 +63,23 @@
                             <input v-model="draft.day" class="w-input" type="number" inputmode="numeric" min="1" max="31" step="1" placeholder="Not set" />
                             <span class="font-normal text-muted">With a day set, the monthly amount is logged as a deposit so growth can be shown without it.</span>
                         </label>
+                        <div class="flex items-center gap-3 py-0.5">
+                            <span class="flex-1 text-[13px] leading-snug" :class="source.pending_deposit ? 'text-ink' : 'text-muted'">
+                                <template v-if="source.pending_deposit">
+                                    <strong>{{ depositLabel(source.pending_deposit) }}</strong> waiting for the next balance update.
+                                    <button type="button" class="font-semibold text-brand underline" @click="removeDeposit(source)">Remove</button>
+                                </template>
+                                <template v-else>Paid in a lump sum? Add it so it is not counted as growth.</template>
+                            </span>
+                            <button type="button" class="w-btn whitespace-nowrap" @click="depositFor = source">Add a deposit</button>
+                        </div>
+                        <label class="flex items-center gap-3 min-h-11 text-sm font-semibold text-gray-700">
+                            <input v-model="draft.forecast" type="checkbox" class="w-5 h-5 accent-brand" />
+                            <span class="flex flex-col">
+                                Include in the forecast
+                                <span class="text-xs font-normal text-muted">Left out, it is held at today's value.</span>
+                            </span>
+                        </label>
                         <span class="text-[13px] text-muted">{{ changeNote(source) }}</span>
                         <p v-if="error" class="text-[13px] text-down">{{ error }}</p>
                         <div class="grid grid-cols-[104px_minmax(0,1fr)] gap-2.5">
@@ -90,15 +107,18 @@
                 </template>
             </div>
         </section>
+
+        <DepositDialog v-if="depositFor" :source="depositFor" @saved="refresh" @close="depositFor = null" />
     </div>
 </template>
 
 <script setup>
 import { computed, reactive, ref } from 'vue'
-import { errorMessage, refresh, state, updateSource } from './store'
+import { clearDeposit, errorMessage, refresh, state, updateSource } from './store'
 import { dayLabel, daysSince, money, signedMoney } from './format'
 import { combine, sourceChanges } from './changes'
 import ChangeBadge from './ChangeBadge.vue'
+import DepositDialog from './DepositDialog.vue'
 import GrowthNote from './GrowthNote.vue'
 import PeriodToggle from './PeriodToggle.vue'
 
@@ -177,14 +197,30 @@ const sparklines = computed(() => {
 // --- Editing ---
 
 const openId = ref(null)
-const draft = reactive({ current: '', monthly: '', day: '' })
+const draft = reactive({ current: '', monthly: '', day: '', forecast: false })
 const saving = ref(false)
 const error = ref('')
 
 function open(source) {
     openId.value = source.id
     error.value = ''
-    Object.assign(draft, { current: source.current_amount, monthly: source.regular_amount, day: source.regular_day ?? '' })
+    Object.assign(draft, { current: source.current_amount, monthly: source.regular_amount, day: source.regular_day ?? '', forecast: Boolean(source.in_forecast) })
+}
+
+// --- One-off deposits ---
+
+const depositFor = ref(null)
+
+const depositLabel = amount => (amount < 0 ? `${money(-amount)} taken out` : `${money(amount)} deposit`)
+
+async function removeDeposit(source) {
+    error.value = ''
+    try {
+        await clearDeposit(source.id)
+        await refresh()
+    } catch (e) {
+        error.value = errorMessage(e, 'Could not remove the deposit.')
+    }
 }
 
 function changeNote(source) {
@@ -201,9 +237,11 @@ async function save(source) {
     saving.value = true
     error.value = ''
     try {
-        if (current !== source.current_amount) await updateSource(source.id, 'current', current)
         if (monthlyAmount !== source.regular_amount) await updateSource(source.id, 'regular', monthlyAmount)
         if (day !== (source.regular_day ?? 0)) await updateSource(source.id, 'day', day)
+        if (draft.forecast !== Boolean(source.in_forecast)) await updateSource(source.id, 'forecast', draft.forecast ? 1 : 0)
+        // The balance goes last: it is the update that any waiting deposit is matched to.
+        if (current !== source.current_amount) await updateSource(source.id, 'current', current)
         await refresh()
         openId.value = null
     } catch (e) {

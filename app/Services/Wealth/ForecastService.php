@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\DB;
 /**
  * Carries today's balances forward: each category grows at its yearly rate with its accounts'
  * regular deposits added on their pay-in days, and each debt follows its repayment schedule.
+ * Only accounts marked as forecast grow; the rest are held at today's value.
  *
  * Every category is projected three times, at its cautious, expected and optimistic rate.
  * Values are in future pounds; the dashboard takes inflation off when asked to.
@@ -26,13 +27,24 @@ class ForecastService
 
     private const SCENARIOS = ['low', 'expected', 'high'];
 
-    public function __construct(private MortgageCalculator $calculator, private LiabilityService $liabilities) {}
+    public function __construct(
+        private MortgageCalculator $calculator,
+        private LiabilityService $liabilities,
+        private GrowthHistory $history,
+    ) {}
+
+    /** Yearly inflation (%): the saved setting, or the default from config. */
+    public static function inflation(): float
+    {
+        return (float) (DB::table('wealth_settings')->where('key', 'inflation')->value('value') ?? config('wealth.inflation'));
+    }
 
     public function forecast(): array
     {
         $today   = CarbonImmutable::today();
         $dates   = self::dates($today);
         $sources = DB::table('wealth_sources')->get()->groupBy('category_id');
+        $suggest = $this->history->suggestions();
 
         $categories = [];
 
@@ -43,8 +55,11 @@ class ForecastService
                 continue;
             }
 
+            $forecast = $accounts->where('in_forecast', true);
+            $held     = (int) $accounts->where('in_forecast', false)->sum('current_amount');
+
             $deposits = [];
-            foreach ($accounts as $account) {
+            foreach ($forecast as $account) {
                 if ($account->regular_amount > 0) {
                     $day            = $account->regular_day ?: self::DEFAULT_DAY;
                     $deposits[$day] = ($deposits[$day] ?? 0) + $account->regular_amount;
@@ -55,16 +70,21 @@ class ForecastService
                 'id'        => $category->id,
                 'name'      => $category->name,
                 'is_liquid' => (bool) $category->is_liquid,
+                // Whether any of its accounts are forecast, and how much sits in the ones that are not.
+                'forecast'  => $forecast->isNotEmpty(),
+                'held'      => $held,
                 'monthly'   => array_sum($deposits),
                 'rates'     => [],
+                // The rate this category's own history points to, when there is enough of it.
+                'suggestion' => $suggest[$category->id] ?? null,
             ];
 
             foreach (self::SCENARIOS as $scenario) {
                 $rate      = (float) $category->{'growth_'.$scenario};
-                $projected = self::project((float) $accounts->sum('current_amount'), $deposits, $rate, $today->toDateString(), $dates);
+                $projected = self::project((float) $forecast->sum('current_amount'), $deposits, $rate, $today->toDateString(), $dates);
 
                 $row['rates'][$scenario] = $rate;
-                $row[$scenario]          = $projected['values'];
+                $row[$scenario]          = array_map(fn (int $value) => $value + $held, $projected['values']);
                 $row['paid_in']          = $projected['paid_in'];
             }
 
@@ -73,7 +93,7 @@ class ForecastService
 
         return [
             'today'       => $today->toDateString(),
-            'inflation'   => (float) config('wealth.inflation'),
+            'inflation'   => self::inflation(),
             'dates'       => $dates,
             'categories'  => $categories,
             'liabilities' => $this->liabilitiesOn($today, $dates),

@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\ForecastController;
 use App\Http\Controllers\LiabilityController;
 use App\Http\Controllers\WealthController;
 use Illuminate\Http\Request;
@@ -31,9 +32,15 @@ Route::group(['middleware' => 'auth.basic'], function () {
         Route::get('/', 'index')->name('index');
         Route::get('/data', 'data')->name('data');
         Route::get('/history', 'history')->name('history');
-        Route::get('/forecast', 'forecast')->name('forecast');
         Route::post('/update', 'update')->name('update');
+        Route::post('/deposits', 'deposit')->name('deposits.store');
+        Route::delete('/deposits/{source}', 'clearDeposit')->name('deposits.clear');
         Route::post('/screenshot', 'screenshot')->name('screenshot');
+    });
+
+    Route::name('wealth.forecast.')->prefix('wealth/forecast')->controller(ForecastController::class)->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::post('/assumptions', 'updateAssumptions')->name('assumptions');
     });
 
     Route::name('wealth.liabilities.')->prefix('wealth/liabilities')->controller(LiabilityController::class)->group(function () {
