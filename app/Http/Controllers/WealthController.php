@@ -6,6 +6,7 @@ use App\Models\Wealth\Liability;
 use App\Models\Wealth\Screenshot;
 use App\Models\Wealth\Source;
 use App\Services\Wealth\DepositService;
+use App\Services\Wealth\ForecastService;
 use App\Services\Wealth\LiabilityService;
 use App\Services\Wealth\ScreenshotTextParser;
 use Carbon\CarbonImmutable;
@@ -225,6 +226,12 @@ class WealthController
             'liabilities_over_time' => $liabilitiesOverTime,
             'net_worth_over_time'   => $netWorthOverTime,
         ];
+    }
+
+    /** Projected balances for the Forecast tab. */
+    public function forecast(ForecastService $forecastService): array
+    {
+        return $forecastService->forecast();
     }
 
     public function update(Request $request): array

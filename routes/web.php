@@ -31,6 +31,7 @@ Route::group(['middleware' => 'auth.basic'], function () {
         Route::get('/', 'index')->name('index');
         Route::get('/data', 'data')->name('data');
         Route::get('/history', 'history')->name('history');
+        Route::get('/forecast', 'forecast')->name('forecast');
         Route::post('/update', 'update')->name('update');
         Route::post('/screenshot', 'screenshot')->name('screenshot');
     });

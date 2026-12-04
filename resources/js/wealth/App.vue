@@ -28,7 +28,7 @@
         <!-- Phone: tabs along the bottom -->
         <nav
             aria-label="Sections"
-            class="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-line px-2 pt-2 grid grid-cols-4 gap-1"
+            class="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-line px-2 pt-2 grid grid-cols-5 gap-1"
             style="padding-bottom: max(1.25rem, env(safe-area-inset-bottom))"
         >
             <a
@@ -52,12 +52,14 @@ import { refresh, state } from './store'
 import OverviewTab from './OverviewTab.vue'
 import AccountsTab from './AccountsTab.vue'
 import MortgageTab from './MortgageTab.vue'
+import ForecastTab from './ForecastTab.vue'
 import WhatIfTab from './WhatIfTab.vue'
 
 const tabs = [
     { id: 'overview', label: 'Overview', component: OverviewTab, icon: 'M4 20V10M10 20V4M16 20v-7M22 20H2' },
     { id: 'accounts', label: 'Accounts', component: AccountsTab, icon: 'M4 6h16M4 12h16M4 18h16' },
     { id: 'mortgage', label: 'Mortgage', component: MortgageTab, icon: 'M3 11l9-7 9 7M5 10v10h14V10' },
+    { id: 'forecast', label: 'Forecast', component: ForecastTab, icon: 'M3 17l6-6 4 4 8-8M15 7h6v6' },
     { id: 'what-if', label: 'What if', component: WhatIfTab, icon: 'M4 18c4 0 5-12 9-12s3 6 7 6' },
 ]
 
