@@ -98,7 +98,36 @@ class ForecastService
             'categories'  => $categories,
             'liabilities' => $this->liabilitiesOn($today, $dates),
             'targets'     => $this->targets(),
+            'plans'       => $this->plans(),
         ];
+    }
+
+    /**
+     * Keep today's forecast as a plan to measure later balances against, replacing one already
+     * saved today. Returns the plan's id.
+     */
+    public function savePlan(): int
+    {
+        $forecast = $this->forecast();
+        unset($forecast['targets'], $forecast['plans']);
+
+        foreach ($forecast['categories'] as &$category) {
+            unset($category['suggestion']);
+        }
+
+        DB::table('wealth_plans')->updateOrInsert(
+            ['saved_on' => $forecast['today']],
+            ['data' => json_encode($forecast), 'created_at' => now(), 'updated_at' => now()],
+        );
+
+        return DB::table('wealth_plans')->where('saved_on', $forecast['today'])->value('id');
+    }
+
+    /** The saved plans, newest first, without their figures. */
+    private function plans(): array
+    {
+        return DB::table('wealth_plans')->orderByDesc('saved_on')->get(['id', 'saved_on'])
+            ->map(fn ($plan) => ['id' => $plan->id, 'saved_on' => substr($plan->saved_on, 0, 10)])->all();
     }
 
     /** The saved targets, each naming the view it measures: net, liquid, c{category id} or liabilities. */

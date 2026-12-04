@@ -30,8 +30,8 @@
 
 <script setup>
 import { computed, ref } from 'vue'
-import { money, monthYear, shortDate } from './format'
-import { reach, targetName } from './forecast'
+import { money } from './format'
+import { reach, targetName, whenLabel } from './forecast'
 import TargetDialog from './TargetDialog.vue'
 
 const props = defineProps({
@@ -45,10 +45,8 @@ defineEmits(['changed'])
 // The target being added ({}) or changed, while its dialog is open.
 const editing = ref(null)
 
-// The forecast is daily at first, so a near date can be given in full.
-const DAILY = 84
 const horizonYear = computed(() => props.forecast.dates.at(-1).slice(0, 4))
-const when = index => (index === null ? `After ${horizonYear.value}` : index <= DAILY ? shortDate(props.forecast.dates[index]) : monthYear(props.forecast.dates[index]))
+const when = index => whenLabel(props.forecast, index)
 
 const rows = computed(() => props.forecast.targets.map(target => {
     const hit = reach(props.forecast, target, props.real)

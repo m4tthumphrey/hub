@@ -5,7 +5,7 @@
 
         <div class="flex flex-wrap items-center justify-between gap-3">
             <h1 class="text-[22px] font-bold tracking-tight">Forecast</h1>
-            <div class="inline-grid grid-cols-2 gap-0.5 p-0.5 rounded-[10px] bg-[#eceef3]" role="group" aria-label="Show money as">
+            <div v-if="choice.section !== 'retirement'" class="inline-grid grid-cols-2 gap-0.5 p-0.5 rounded-[10px] bg-[#eceef3]" role="group" aria-label="Show money as">
                 <button
                     v-for="option in moneyOptions"
                     :key="option.label"
@@ -23,6 +23,22 @@
         <p v-else-if="!forecast.categories.some(category => category.forecast)" class="w-card p-5 text-sm text-muted">No accounts are in the forecast yet. Open one on the Accounts tab and tick "Include in the forecast".</p>
 
         <template v-else>
+            <nav class="flex gap-2" aria-label="Forecast sections">
+                <button
+                    v-for="option in sections"
+                    :key="option.id"
+                    type="button"
+                    class="w-chip"
+                    :class="{ 'w-chip-on': choice.section === option.id }"
+                    :aria-current="choice.section === option.id ? 'page' : undefined"
+                    @click="choice.section = option.id"
+                >{{ option.label }}</button>
+            </nav>
+
+            <OnTrackPanel v-if="choice.section === 'track'" :forecast="forecast" :real="choice.real" @changed="load" />
+            <RetirementPanel v-else-if="choice.section === 'retirement'" :forecast="forecast" />
+
+            <template v-else>
             <div class="flex flex-col gap-4 md:flex-row md:items-start md:gap-5">
 
                 <!-- Headline -->
@@ -141,6 +157,7 @@
                 <button type="button" class="w-btn" @click="edit">Change rates</button>
             </section>
         </template>
+        </template>
     </div>
 </template>
 
@@ -152,6 +169,8 @@ import { state } from './store'
 import { chartBase, money, shortDate, signedMoney } from './format'
 import AssumptionsPanel from './AssumptionsPanel.vue'
 import TargetsCard from './TargetsCard.vue'
+import OnTrackPanel from './OnTrackPanel.vue'
+import RetirementPanel from './RetirementPanel.vue'
 import { HORIZONS, addDays, categoriesFor, choice, dateMs, deflator, historyFor, markDate, project, roundMoney, shortMoney, viewsFor } from './forecast'
 
 const forecast = ref(null)
@@ -187,6 +206,7 @@ async function saved() {
 // Reload whenever the dashboard's data does, so an edited balance moves the forecast too.
 watch(() => state.version, load, { immediate: true })
 
+const sections = [{ id: 'projection', label: 'Projection' }, { id: 'track', label: 'On track' }, { id: 'retirement', label: 'Retirement' }]
 const moneyOptions = [{ label: "Today's money", real: true }, { label: 'Future pounds', real: false }]
 
 const views = computed(() => viewsFor(forecast.value))

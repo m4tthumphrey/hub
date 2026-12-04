@@ -1,4 +1,5 @@
 import { reactive } from 'vue'
+import { monthYear, shortDate } from './format'
 
 // How far ahead to look. Marks are the checkpoints listed in the table, in the horizon's own unit;
 // history is how many days of logged values lead into the chart (null for all of them).
@@ -12,7 +13,7 @@ export const HORIZONS = [
 ]
 
 // What the Forecast tab is showing; kept here so it survives switching tabs.
-export const choice = reactive({ view: 'net', horizon: '10y', real: true })
+export const choice = reactive({ section: 'projection', view: 'net', horizon: '10y', real: true, retirement: 'joint' })
 
 const utc = date => { const [y, m, d] = date.split('-').map(Number); return Date.UTC(y, m - 1, d) }
 const iso = ms => new Date(ms).toISOString().slice(0, 10)
@@ -169,4 +170,25 @@ export function targetName(forecast, target) {
         ?? ''
 
     return `${roundMoney(target.amount)} ${label}`.trim()
+}
+
+// The forecast is daily at first, so a near date can be given in full.
+const DAILY = 84
+
+/** When a forecast reaches one of its dates, by index: a day if soon, a month if not, or after it ends. */
+export function whenLabel(forecast, index) {
+    if (index === null) return `After ${forecast.dates.at(-1).slice(0, 4)}`
+    return index <= DAILY ? shortDate(forecast.dates[index]) : monthYear(forecast.dates[index])
+}
+
+/** A line's value on any date: on a straight line between the forecast dates either side of it. */
+export function valueOn(dates, values, date) {
+    if (date <= dates[0]) return values[0]
+
+    const after = dates.findIndex(d => d >= date)
+    if (after === -1) return values.at(-1)
+    if (dates[after] === date) return values[after]
+
+    const share = daysBetween(dates[after - 1], date) / daysBetween(dates[after - 1], dates[after])
+    return values[after - 1] + (values[after] - values[after - 1]) * share
 }

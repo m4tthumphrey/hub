@@ -281,4 +281,51 @@ class ForecastTest extends TestCase
 
         $this->assertDatabaseCount('wealth_targets', 0);
     }
+
+    public function test_a_plan_keeps_the_forecast_as_it_was_when_saved(): void
+    {
+        $shares = $this->category('Stocks & Shares', [2, 6, 9]);
+        $source = $this->source($shares, 10000, 100, 15);
+        $this->postJson('/wealth/forecast/targets', ['view' => 'liquid', 'amount' => 50000])->assertOk();
+
+        $saved = $this->forecast();
+        $id    = $this->postJson('/wealth/forecast/plans')->assertOk()->json('id');
+
+        // The account moves on; the plan does not.
+        $this->travelTo('2027-03-04 10:00:00');
+        DB::table('wealth_sources')->where('id', $source)->update(['current_amount' => 12000]);
+
+        $plan = $this->getJson("/wealth/forecast/plans/{$id}")->assertOk()->json();
+
+        $this->assertSame('2026-12-04', $plan['today']);
+        $this->assertSame($saved['dates'], $plan['dates']);
+        $this->assertSame($saved['categories'][0]['expected'], $plan['categories'][0]['expected']);
+        $this->assertSame($saved['liabilities'], $plan['liabilities']);
+        $this->assertArrayNotHasKey('targets', $plan);
+        $this->assertArrayNotHasKey('suggestion', $plan['categories'][0]);
+
+        $this->assertSame([['id' => $id, 'saved_on' => '2026-12-04']], $this->forecast()['plans']);
+    }
+
+    public function test_plans_are_one_a_day_listed_newest_first_and_can_be_deleted(): void
+    {
+        $shares = $this->category('Stocks & Shares', [2, 6, 9]);
+        $source = $this->source($shares, 10000);
+
+        $first = $this->postJson('/wealth/forecast/plans')->assertOk()->json('id');
+
+        // Saving again the same day replaces that day's plan.
+        DB::table('wealth_sources')->where('id', $source)->update(['current_amount' => 11000]);
+        $this->assertSame($first, $this->postJson('/wealth/forecast/plans')->assertOk()->json('id'));
+        $this->assertSame(11000, $this->getJson("/wealth/forecast/plans/{$first}")->json('categories.0.expected.0'));
+
+        $this->travelTo('2027-01-10 10:00:00');
+        $second = $this->postJson('/wealth/forecast/plans')->assertOk()->json('id');
+
+        $this->assertSame([$second, $first], array_column($this->forecast()['plans'], 'id'));
+
+        $this->deleteJson("/wealth/forecast/plans/{$second}")->assertOk();
+        $this->assertSame([$first], array_column($this->forecast()['plans'], 'id'));
+        $this->getJson("/wealth/forecast/plans/{$second}")->assertNotFound();
+    }
 }

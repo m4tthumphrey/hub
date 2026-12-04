@@ -3,8 +3,10 @@
 namespace App\Http\Controllers;
 
 use App\Services\Wealth\ForecastService;
+use App\Services\Wealth\RetirementService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class ForecastController
@@ -54,6 +56,51 @@ class ForecastController
                 ['value' => (string) (float) $data['inflation'], 'updated_at' => now()],
             );
         });
+
+        return ['status' => 'ok'];
+    }
+
+    /** Each person's pots in the coming years, with the retirement settings. */
+    public function retirement(RetirementService $retirement): array
+    {
+        return $retirement->data();
+    }
+
+    public function updateRetirement(Request $request, RetirementService $retirement): array
+    {
+        $retirement->save($request->validate([
+            'year'            => ['nullable', 'integer', 'min:'.now()->year, 'max:'.(now()->year + RetirementService::YEARS)],
+            'income'          => ['nullable', 'integer', 'min:0', 'max:9999999'],
+            'rate'            => ['nullable', 'numeric', 'min:0.5', 'max:15'],
+            'people'          => ['array'],
+            'people.*.name'   => ['required', 'string', 'distinct', Rule::in(RetirementService::people())],
+            'people.*.dob'    => ['nullable', 'date_format:Y-m-d', 'before:today', 'after:1900-01-01'],
+            'people.*.age'    => ['nullable', 'integer', 'min:30', 'max:90'],
+            'people.*.income' => ['nullable', 'integer', 'min:0', 'max:9999999'],
+        ]));
+
+        return ['status' => 'ok'];
+    }
+
+    /** Save today's forecast as the plan to be measured against. */
+    public function storePlan(ForecastService $forecast): array
+    {
+        return ['status' => 'ok', 'id' => $forecast->savePlan()];
+    }
+
+    /** A saved plan: the forecast as it was returned on the day it was saved. */
+    public function showPlan(int $plan): array
+    {
+        $data = DB::table('wealth_plans')->where('id', $plan)->value('data');
+
+        abort_unless($data, 404);
+
+        return json_decode($data, true);
+    }
+
+    public function destroyPlan(int $plan): array
+    {
+        DB::table('wealth_plans')->where('id', $plan)->delete();
 
         return ['status' => 'ok'];
     }

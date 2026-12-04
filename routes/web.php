@@ -41,6 +41,11 @@ Route::group(['middleware' => 'auth.basic'], function () {
     Route::name('wealth.forecast.')->prefix('wealth/forecast')->controller(ForecastController::class)->group(function () {
         Route::get('/', 'index')->name('index');
         Route::post('/assumptions', 'updateAssumptions')->name('assumptions');
+        Route::get('/retirement', 'retirement')->name('retirement');
+        Route::post('/retirement', 'updateRetirement')->name('retirement.update');
+        Route::post('/plans', 'storePlan')->name('plans.store');
+        Route::get('/plans/{plan}', 'showPlan')->name('plans.show')->whereNumber('plan');
+        Route::delete('/plans/{plan}', 'destroyPlan')->name('plans.destroy')->whereNumber('plan');
         Route::post('/targets', 'storeTarget')->name('targets.store');
         Route::put('/targets/{target}', 'updateTarget')->name('targets.update')->whereNumber('target');
         Route::delete('/targets/{target}', 'destroyTarget')->name('targets.destroy')->whereNumber('target');
