@@ -41,12 +41,17 @@ class DepositService
     }
 
     /**
-     * Note a one-off deposit (or, as a negative amount, money taken out). It has no date yet:
-     * it waits for the account's next balance update, which is the first to include it.
+     * Note a one-off deposit (or, as a negative amount, money taken out). Without a date it waits
+     * for the account's next balance update, which is the first to include it. With one, it is
+     * money a logged balance already includes, and is recorded on that day.
      */
-    public function addOneOff(Source $source, int $amount): void
+    public function addOneOff(Source $source, int $amount, ?string $date = null): void
     {
-        $source->deposits()->create(['amount' => $amount, 'kind' => 'one_off', 'date' => null]);
+        if ($date) {
+            $this->addOn($source, $amount, $date);
+        } else {
+            $source->deposits()->create(['amount' => $amount, 'kind' => 'one_off', 'date' => null]);
+        }
     }
 
     /**
@@ -61,15 +66,22 @@ class DepositService
             return;
         }
 
-        $today    = CarbonImmutable::today()->toDateString();
-        $existing = $source->deposits()->where('kind', 'one_off')->where('date', $today)->first();
-
         $source->deposits()->whereIn('id', $pending->pluck('id'))->delete();
 
-        if ($existing) {
-            $existing->increment('amount', $pending->sum('amount'));
+        $this->addOn($source, (int) $pending->sum('amount'), CarbonImmutable::today()->toDateString());
+    }
+
+    /** One-off deposits on the same day are kept as one; a pair that cancels out leaves nothing. */
+    private function addOn(Source $source, int $amount, string $date): void
+    {
+        $existing = $source->deposits()->where('kind', 'one_off')->where('date', $date)->first();
+
+        if (! $existing) {
+            $source->deposits()->create(['amount' => $amount, 'kind' => 'one_off', 'date' => $date]);
+        } elseif ($existing->amount + $amount === 0) {
+            $existing->delete();
         } else {
-            $source->deposits()->create(['amount' => $pending->sum('amount'), 'kind' => 'one_off', 'date' => $today]);
+            $existing->increment('amount', $amount);
         }
     }
 

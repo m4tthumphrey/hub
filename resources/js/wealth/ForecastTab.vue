@@ -83,7 +83,7 @@
                     </div>
 
                     <ApexChart
-                        :key="`${view.id}-${horizon.id}-${choice.real}-${state.version}`"
+                        :key="`${view.id}-${horizon.id}-${choice.real}-${loads}`"
                         type="rangeArea"
                         :height="chartHeight"
                         :options="chartOptions"
@@ -94,12 +94,16 @@
                         <span class="inline-flex items-center gap-1.5"><span class="w-[18px] border-t-[3px] border-ink"></span>Logged so far</span>
                         <span class="inline-flex items-center gap-1.5"><span class="w-[18px] border-t-[3px] border-dashed" :style="{ borderColor: accent }"></span>Expected</span>
                         <span v-if="end.low !== end.high" class="inline-flex items-center gap-1.5"><span class="w-[18px] h-2.5 rounded-[3px] opacity-25" :style="{ background: accent }"></span>Cautious to optimistic</span>
+                        <span v-if="targetLines.length" class="inline-flex items-center gap-1.5"><span class="w-[18px] border-t-2 border-dotted border-up"></span>Target</span>
                     </div>
                 </section>
             </div>
 
+            <div class="flex flex-col gap-4 md:flex-row md:items-start md:gap-5">
+            <TargetsCard class="md:flex-1 md:basis-[360px] min-w-0" :forecast="forecast" :real="choice.real" :view="view.id" @changed="load" />
+
             <!-- Checkpoints along the way -->
-            <section class="flex flex-col gap-2">
+            <section class="flex flex-col gap-2 md:flex-[2] md:basis-[560px] min-w-0">
                 <h2 class="w-label">{{ view.label }} over the next {{ horizon.long }}</h2>
                 <div class="w-card overflow-x-auto">
                     <table class="w-full text-sm">
@@ -125,6 +129,7 @@
                     </table>
                 </div>
             </section>
+            </div>
 
             <!-- What the forecast assumes -->
             <section class="w-card px-4 py-3.5 md:px-5 flex flex-wrap items-center gap-x-4 gap-y-3">
@@ -146,14 +151,18 @@ import axios from 'axios'
 import { state } from './store'
 import { chartBase, money, shortDate, signedMoney } from './format'
 import AssumptionsPanel from './AssumptionsPanel.vue'
-import { HORIZONS, addDays, categoriesFor, choice, dateMs, deflator, historyFor, markDate, project, shortMoney, viewsFor } from './forecast'
+import TargetsCard from './TargetsCard.vue'
+import { HORIZONS, addDays, categoriesFor, choice, dateMs, deflator, historyFor, markDate, project, roundMoney, shortMoney, viewsFor } from './forecast'
 
 const forecast = ref(null)
 const failed = ref(false)
+// Counts each load, so the chart is redrawn from scratch when a target or rate changes.
+const loads = ref(0)
 
 async function load() {
     try {
         forecast.value = (await axios.get('/wealth/forecast')).data
+        loads.value++
         failed.value = false
     } catch {
         failed.value = true
@@ -287,15 +296,23 @@ const series = computed(() => {
     ]
 })
 
-const chartOptions = computed(() => {
-    const base = chartBase('rangeArea')
-    const short = ['day', 'week'].includes(horizon.value.unit)
-
-    // Fit the axis to the values rather than starting at zero, so a month's movement is visible.
+// Fit the axis to the values rather than starting at zero, so a month's movement is visible.
+const axis = computed(() => {
     const [band, logged] = series.value
     const values = [...band.data.flatMap(point => point.y), ...logged.data.map(point => point.y)]
     const [lowest, highest] = [Math.min(...values), Math.max(...values)]
     const padding = (highest - lowest) * 0.08 || Math.max(1, Math.abs(highest) * 0.01)
+
+    return { min: lowest >= 0 ? Math.max(0, lowest - padding) : lowest - padding, max: highest + padding }
+})
+
+// This view's targets that fall inside the chart are drawn across it.
+const targetLines = computed(() => forecast.value.targets.filter(target =>
+    target.view === view.value.id && target.amount > axis.value.min && target.amount < axis.value.max))
+
+const chartOptions = computed(() => {
+    const base = chartBase('rangeArea')
+    const short = ['day', 'week'].includes(horizon.value.unit)
 
     return {
         ...base,
@@ -305,12 +322,18 @@ const chartOptions = computed(() => {
         markers: { size: 0, hover: { sizeOffset: 4 } },
         legend: { show: false },
         yaxis: {
-            min: lowest >= 0 ? Math.max(0, lowest - padding) : lowest - padding,
-            max: highest + padding,
+            ...axis.value,
             forceNiceScale: true,
             labels: { style: { colors: '#5b6472' }, formatter: val => shortMoney(val) },
         },
         annotations: {
+            yaxis: targetLines.value.map(target => ({
+                y: target.amount,
+                borderColor: '#047857',
+                strokeDashArray: 3,
+                // The label sits at the end the forecast lines are furthest from.
+                label: { text: `${roundMoney(target.amount)} target`, position: view.value.debt ? 'right' : 'left', textAnchor: view.value.debt ? 'end' : 'start', offsetX: view.value.debt ? 0 : 8, offsetY: -2, borderWidth: 0, style: { color: '#047857', background: 'transparent', fontSize: '11px', fontWeight: 600 } },
+            })),
             xaxis: [{
                 x: dateMs(forecast.value.today),
                 borderColor: '#8f97a6',

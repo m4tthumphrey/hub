@@ -237,4 +237,48 @@ class ForecastTest extends TestCase
     {
         $this->assertSame([0], array_values(array_unique($this->forecast()['liabilities'])));
     }
+
+    public function test_targets_can_be_added_changed_and_removed(): void
+    {
+        $pensions = $this->category('Pensions', [2, 5, 8], false);
+        $this->source($pensions, 1000);
+
+        $this->postJson('/wealth/forecast/targets', ['view' => 'net', 'amount' => 1000000, 'name' => ' Millionaire '])->assertOk();
+        $id = $this->postJson('/wealth/forecast/targets', ['view' => 'c'.$pensions, 'amount' => 500000])->assertOk()->json('id');
+        $this->postJson('/wealth/forecast/targets', ['view' => 'liabilities', 'amount' => 0])->assertOk();
+
+        // Smallest first.
+        $this->assertSame([
+            ['view' => 'liabilities', 'amount' => 0, 'name' => null],
+            ['view' => 'c'.$pensions, 'amount' => 500000, 'name' => null],
+            ['view' => 'net', 'amount' => 1000000, 'name' => 'Millionaire'],
+        ], array_map(fn ($target) => ['view' => $target['view'], 'amount' => $target['amount'], 'name' => $target['name']], $this->forecast()['targets']));
+
+        $this->putJson("/wealth/forecast/targets/{$id}", ['view' => 'liquid', 'amount' => 250000, 'name' => 'Bridge'])->assertOk();
+        $this->assertDatabaseHas('wealth_targets', ['id' => $id, 'measure' => 'liquid', 'category_id' => null, 'amount' => 250000, 'name' => 'Bridge']);
+
+        $this->deleteJson("/wealth/forecast/targets/{$id}")->assertOk();
+        $this->assertCount(2, $this->forecast()['targets']);
+        $this->putJson("/wealth/forecast/targets/{$id}", ['view' => 'net', 'amount' => 1])->assertNotFound();
+    }
+
+    public function test_a_target_needs_a_real_view_and_an_amount(): void
+    {
+        $this->postJson('/wealth/forecast/targets', ['view' => 'net', 'amount' => 0])->assertJsonValidationErrors('amount');
+        $this->postJson('/wealth/forecast/targets', ['view' => 'net', 'amount' => -5])->assertJsonValidationErrors('amount');
+        $this->postJson('/wealth/forecast/targets', ['view' => 'c999', 'amount' => 100])->assertJsonValidationErrors('view');
+        $this->postJson('/wealth/forecast/targets', ['view' => 'house', 'amount' => 100])->assertJsonValidationErrors('view');
+
+        $this->assertDatabaseCount('wealth_targets', 0);
+    }
+
+    public function test_a_categorys_targets_go_with_it(): void
+    {
+        $pensions = $this->category('Pensions', [2, 5, 8], false);
+        $this->postJson('/wealth/forecast/targets', ['view' => 'c'.$pensions, 'amount' => 500000])->assertOk();
+
+        DB::table('wealth_source_categories')->where('id', $pensions)->delete();
+
+        $this->assertDatabaseCount('wealth_targets', 0);
+    }
 }

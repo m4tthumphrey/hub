@@ -97,7 +97,19 @@ class ForecastService
             'dates'       => $dates,
             'categories'  => $categories,
             'liabilities' => $this->liabilitiesOn($today, $dates),
+            'targets'     => $this->targets(),
         ];
+    }
+
+    /** The saved targets, each naming the view it measures: net, liquid, c{category id} or liabilities. */
+    private function targets(): array
+    {
+        return DB::table('wealth_targets')->orderBy('amount')->orderBy('id')->get()->map(fn ($target) => [
+            'id'     => $target->id,
+            'name'   => $target->name,
+            'view'   => $target->measure === 'category' ? 'c'.$target->category_id : $target->measure,
+            'amount' => (int) $target->amount,
+        ])->all();
     }
 
     /** The dates the forecast reports on: today, each of the next DAILY_DAYS days, then monthly for YEARS years. */

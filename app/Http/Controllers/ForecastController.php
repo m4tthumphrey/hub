@@ -57,4 +57,55 @@ class ForecastController
 
         return ['status' => 'ok'];
     }
+
+    /** Add a target: a view of the forecast (net, liquid, c{category id} or liabilities) and the amount to reach. */
+    public function storeTarget(Request $request): array
+    {
+        $id = DB::table('wealth_targets')->insertGetId($this->target($request) + ['created_at' => now(), 'updated_at' => now()]);
+
+        return ['status' => 'ok', 'id' => $id];
+    }
+
+    public function updateTarget(Request $request, int $target): array
+    {
+        abort_unless(DB::table('wealth_targets')->where('id', $target)->exists(), 404);
+
+        DB::table('wealth_targets')->where('id', $target)->update($this->target($request) + ['updated_at' => now()]);
+
+        return ['status' => 'ok'];
+    }
+
+    public function destroyTarget(int $target): array
+    {
+        DB::table('wealth_targets')->where('id', $target)->delete();
+
+        return ['status' => 'ok'];
+    }
+
+    /** A target's columns from the request. Only a debt can aim for nothing. */
+    private function target(Request $request): array
+    {
+        $data = $request->validate([
+            'name'   => ['nullable', 'string', 'max:60'],
+            'view'   => ['required', 'string', 'regex:/^(net|liquid|liabilities|c\d+)$/'],
+            'amount' => ['required', 'integer', 'min:0', 'max:999999999'],
+        ]);
+
+        $category = str_starts_with($data['view'], 'c') ? (int) substr($data['view'], 1) : null;
+
+        if ($category && ! DB::table('wealth_source_categories')->where('id', $category)->exists()) {
+            throw ValidationException::withMessages(['view' => 'That category no longer exists.']);
+        }
+
+        if ($data['amount'] === 0 && $data['view'] !== 'liabilities') {
+            throw ValidationException::withMessages(['amount' => 'Enter the amount to reach.']);
+        }
+
+        return [
+            'name'        => trim($data['name'] ?? '') ?: null,
+            'measure'     => $category ? 'category' : $data['view'],
+            'category_id' => $category,
+            'amount'      => $data['amount'],
+        ];
+    }
 }

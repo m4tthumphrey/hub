@@ -123,3 +123,50 @@ export function shortMoney(value) {
     if (abs >= 1e3) return `${sign}£${(abs / 1e3).toFixed(1)}k`
     return `${sign}£${Math.round(abs)}`
 }
+
+/**
+ * Where on the forecast's dates a target is first met, as indexes: at the expected rate, and the
+ * earliest and latest across the three scenarios. Null means not within the forecast
+ * (for late, not at the slowest rate). A debt's target is met once it is down to the amount.
+ */
+export function reach(forecast, target, real) {
+    const lines = project(forecast, target.view)
+    const debt = target.view === 'liabilities'
+
+    const hit = values => {
+        const index = forecast.dates.findIndex((date, i) => {
+            const value = values[i] / deflator(forecast, date, real)
+            return debt ? value <= target.amount : value >= target.amount
+        })
+        return index === -1 ? null : index
+    }
+
+    const all = [hit(lines.low), hit(lines.expected), hit(lines.high)]
+    const met = all.filter(index => index !== null)
+
+    return {
+        expected: all[1],
+        early: met.length ? Math.min(...met) : null,
+        late: all.includes(null) ? null : Math.max(...all),
+        now: lines.expected[0],
+    }
+}
+
+/** £1m, £1.25m, £250k or £950: a round figure without its trailing zeros. */
+export function roundMoney(value) {
+    if (value >= 1e6) return `£${+(value / 1e6).toFixed(2)}m`
+    if (value >= 1e4) return `£${+(value / 1e3).toFixed(1)}k`
+    return `£${new Intl.NumberFormat('en-GB').format(value)}`
+}
+
+/** A target's own name, or one made from what it measures. */
+export function targetName(forecast, target) {
+    if (target.name) return target.name
+    if (target.view === 'liabilities') return target.amount ? `Debts down to ${roundMoney(target.amount)}` : 'Debts paid off'
+
+    const label = { net: 'net worth', liquid: 'liquid' }[target.view]
+        ?? forecast.categories.find(category => 'c' + category.id === target.view)?.name.toLowerCase()
+        ?? ''
+
+    return `${roundMoney(target.amount)} ${label}`.trim()
+}

@@ -158,4 +158,23 @@ class DepositsTest extends TestCase
         $this->postJson('/wealth/deposits', ['id' => $id])->assertStatus(422);
         $this->postJson('/wealth/deposits', ['id' => 999999, 'amount' => 100])->assertStatus(422);
     }
+
+    public function test_a_one_off_deposit_can_be_given_the_past_date_it_went_in_on(): void
+    {
+        $id = $this->source(0, null);
+
+        $this->postJson('/wealth/deposits', ['id' => $id, 'amount' => 20000, 'date' => '2026-03-10'])->assertOk();
+        $this->postJson('/wealth/deposits', ['id' => $id, 'amount' => 500, 'date' => '2026-03-10'])->assertOk();
+
+        // Nothing waits: it is already in a logged balance.
+        $this->assertSame(0, $this->pending($id));
+        $this->assertSame([['2026-03-10', 20500]], $this->deposits($id));
+
+        // The same amount with a minus undoes it.
+        $this->postJson('/wealth/deposits', ['id' => $id, 'amount' => -20500, 'date' => '2026-03-10'])->assertOk();
+        $this->assertSame([], $this->deposits($id));
+
+        $this->postJson('/wealth/deposits', ['id' => $id, 'amount' => 100, 'date' => now()->addDay()->toDateString()])->assertStatus(422);
+        $this->postJson('/wealth/deposits', ['id' => $id, 'amount' => 100, 'date' => 'last week'])->assertStatus(422);
+    }
 }

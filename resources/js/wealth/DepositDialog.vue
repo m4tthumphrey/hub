@@ -17,8 +17,15 @@
                 <span class="font-normal text-muted">Use a minus for money taken out.</span>
             </label>
 
+            <label class="flex flex-col gap-1.5 text-xs font-semibold text-gray-700">
+                Date (only if a logged balance already includes it)
+                <input v-model="date" class="w-input" type="date" :max="today" />
+            </label>
+
             <p class="text-[13px] text-muted leading-snug">
-                It is taken off the next balance update for this account, so that rise is not counted as growth. The balance itself is not changed.
+                <template v-if="date">It is recorded on that day, so the rise it caused is not counted as growth. Use the day of the first balance that included it. To undo it, add the same amount with a minus on the same date.</template>
+                <template v-else>It is taken off the next balance update for this account, so that rise is not counted as growth.</template>
+                The balance itself is not changed.
             </p>
 
             <p v-if="error" class="text-[13px] text-down" role="alert">{{ error }}</p>
@@ -41,6 +48,8 @@ const emit = defineEmits(['close', 'saved'])
 const dialog = ref(null)
 const input = ref(null)
 const amount = ref('')
+const date = ref('')
+const today = new Date().toLocaleDateString('en-CA')
 const saving = ref(false)
 const error = ref('')
 
@@ -56,7 +65,7 @@ async function save() {
     error.value = ''
 
     try {
-        await addDeposit(props.source.id, Math.round(Number(amount.value)))
+        await addDeposit(props.source.id, Math.round(Number(amount.value)), date.value || null)
         emit('saved')
         dialog.value.close()
     } catch (e) {

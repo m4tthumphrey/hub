@@ -52,9 +52,10 @@ export async function updateSource(id, name, value) {
     await axios.post('/wealth/update', { id, name, value })
 }
 
-// A one-off deposit waits for the account's next balance update; clearing removes any still waiting.
-export async function addDeposit(id, amount) {
-    await axios.post('/wealth/deposits', { id, amount })
+// A one-off deposit waits for the account's next balance update, unless it is given the past date it went in on.
+// Clearing removes any still waiting.
+export async function addDeposit(id, amount, date = null) {
+    await axios.post('/wealth/deposits', { id, amount, date })
 }
 
 export async function clearDeposit(id) {

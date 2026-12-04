@@ -268,9 +268,11 @@ class WealthController
         $data = $request->validate([
             'id'     => ['required', 'integer', 'exists:wealth_sources,id'],
             'amount' => ['required', 'integer', 'not_in:0', 'between:-99999999,99999999'],
+            // Only for money a logged balance already includes.
+            'date'   => ['nullable', 'date_format:Y-m-d', 'before_or_equal:today'],
         ]);
 
-        $depositService->addOneOff(Source::findOrFail($data['id']), (int) $data['amount']);
+        $depositService->addOneOff(Source::findOrFail($data['id']), (int) $data['amount'], $data['date'] ?? null);
 
         return ['status' => 'ok'];
     }
